@@ -35,7 +35,8 @@ final class RtspServer {
     static final int PORT = 7000;
 
     interface Listener {
-        void onSessionStart();
+        /** Mirroring was set up; {@code deviceName} is what the sender calls itself, or null. */
+        void onSessionStart(String deviceName);
         void onSessionEnd();
         void onVolume(float linear);
     }
@@ -98,6 +99,8 @@ final class RtspServer {
         final AirPlay airPlay = new AirPlay();
         /** The device that opened the control channel; media ports only accept it. */
         java.net.InetAddress peer;
+        /** Name the sender gave in its first SETUP, e.g. "Adrians iPhone". */
+        String deviceName;
         MirrorReceiver mirror;
         AudioReceiver audio;
         DatagramSocket timing;
@@ -210,6 +213,10 @@ final class RtspServer {
         if (info == null) {
             // First SETUP: keys for the session plus timing information.
             c.airPlay.rtspSetupEncryption(new ByteArrayInputStream(body));
+            try {
+                NSObject n = ((NSDictionary) parse(body)).objectForKey("name");
+                if (n != null) c.deviceName = n.toJavaObject().toString();
+            } catch (Exception ignored) { }
             if (c.timing == null) c.timing = new DatagramSocket(0);
             NSDictionary res = new NSDictionary();
             res.put("eventPort", 0);
@@ -219,9 +226,9 @@ final class RtspServer {
         }
         if (info.getStreamType() == MediaStreamInfo.StreamType.VIDEO) {
             if (c.mirror != null) c.mirror.close();
-            c.mirror = new MirrorReceiver(c.airPlay, sink, c.peer);
+            c.mirror = new MirrorReceiver(c.airPlay, sink, c.peer, LinkQuality.sessionStarted());
             c.mirror.start();
-            listener.onSessionStart();
+            listener.onSessionStart(c.deviceName);
             NSArray streams = new NSArray(1);
             NSDictionary s = new NSDictionary();
             s.put("dataPort", c.mirror.port());
@@ -256,6 +263,14 @@ final class RtspServer {
         d.put("model", "AppleTV3,2");
         d.put("features", new NSNumber(Bonjour.FEATURES));
         d.put("pk", new NSData(Pairing.publicKey()));
+        // Offered frame rate: 60, or 30 after a session on a poor link (see LinkQuality)
+        int fps = LinkQuality.maxFps();
+        NSObject displays = d.objectForKey("displays");
+        if (displays instanceof NSArray) {
+            for (NSObject o : ((NSArray) displays).getArray()) {
+                if (o instanceof NSDictionary) ((NSDictionary) o).put("maxFPS", fps);
+            }
+        }
         return d;
     }
 

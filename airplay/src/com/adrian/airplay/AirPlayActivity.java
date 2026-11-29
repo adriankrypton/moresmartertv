@@ -44,10 +44,19 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
 
         surfaceView = new SurfaceView(this);
         root.addView(surfaceView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        // Black veil over the video, used to hide the jump when the picture changes size
+        veil = new View(this);
+        veil.setBackgroundColor(0xFF000000);
+        veil.setAlpha(0f);
+        root.addView(veil, new FrameLayout.LayoutParams(-1, -1));
         idle = buildIdle();
         root.addView(idle, new FrameLayout.LayoutParams(-1, -1));
+        connecting = buildConnecting();
+        // Centred over the dimmed idle screen, clear of its text
+        root.addView(connecting, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(root);
 
+        LinkQuality.init(this);
         player = new Player(this);
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder h) { player.setSurface(h.getSurface()); }
@@ -146,6 +155,7 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(80), 0, dp(72), 0);
         f.addView(row, new FrameLayout.LayoutParams(-1, -1));
+        idleContent = row;
 
         // Left: title, tagline, the two AirPlay glyphs
         LinearLayout left = new LinearLayout(this);
@@ -243,6 +253,54 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
     }
 
     private TextView network;
+    private View idleContent, veil, connecting, pulseDot;
+    private TextView connectingText;
+    /** Bumped per session, so delayed work of an ended session never touches the next one. */
+    private int session;
+    private boolean mirroring;
+
+    /** Glass pill shown while a device connects: pulsing dot plus "Verbinde mit …". */
+    private View buildConnecting() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(24), dp(14), dp(28), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x38FFFFFF);
+        bg.setCornerRadius(dp(40));
+        bg.setStroke(dp(1), 0x26FFFFFF);
+        pill.setBackground(bg);
+        pulseDot = new View(this);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(0xFFFFFFFF);
+        pulseDot.setBackground(dot);
+        pill.addView(pulseDot, new LinearLayout.LayoutParams(dp(10), dp(10)));
+        connectingText = text(19, 0xFFFFFFFF, Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.leftMargin = dp(14);
+        pill.addView(connectingText, tp);
+        pill.setAlpha(0f);
+        pill.setVisibility(View.GONE);
+        return pill;
+    }
+
+    private android.animation.ObjectAnimator pulse;
+
+    private void startPulse() {
+        if (pulse != null) pulse.cancel();
+        pulse = android.animation.ObjectAnimator.ofFloat(pulseDot, View.ALPHA, 1f, 0.25f);
+        pulse.setDuration(700);
+        pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        pulse.start();
+    }
+
+    private void hideConnecting(long duration) {
+        if (pulse != null) { pulse.cancel(); pulse = null; }
+        connecting.animate().cancel();
+        connecting.animate().alpha(0f).translationY(dp(12)).setDuration(duration)
+                .withEndAction(() -> connecting.setVisibility(View.GONE)).start();
+    }
 
     private View ipColumn(String label, String value, Typeface medium, Typeface bold) {
         LinearLayout c = new LinearLayout(this);
@@ -273,7 +331,8 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
             String ssid = wm.getConnectionInfo().getSSID();
             if (ssid != null && !ssid.contains("unknown ssid")) return ssid.replace("\"", "");
         } catch (Exception ignored) { }
-        return "WLAN";
+        // The name needs the location permission; without it say what we know
+        return "Verbunden";
     }
 
     private static String localIp() {
@@ -324,20 +383,49 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
 
     // ---------------------------------------------------------------- callbacks
 
-    @Override public void onSessionStart() {
+    private static final android.view.animation.Interpolator EASE =
+            new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f); // tvOS-like ease-out
+
+    @Override public void onSessionStart(String deviceName) {
         main.post(() -> {
-            status.setText("Verbinde …");
+            session++;
+            player.resetFirstFrame();
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            // The idle screen steps back, a pill names the device that is connecting
+            idleContent.animate().cancel();
+            idleContent.animate().alpha(0.15f).scaleX(0.96f).scaleY(0.96f).setDuration(380).setInterpolator(EASE).start();
+            connectingText.setText(deviceName == null || deviceName.isEmpty()
+                    ? "Verbinde …" : "Verbinde mit " + deviceName + " …");
+            connecting.animate().cancel();
+            connecting.setVisibility(View.VISIBLE);
+            connecting.setTranslationY(dp(16));
+            connecting.animate().alpha(1f).translationY(0).setDuration(380).setInterpolator(EASE).start();
+            startPulse();
         });
     }
 
     @Override public void onSessionEnd() {
         main.post(() -> {
-            player.stopAll();
-            idle.setVisibility(View.VISIBLE);
-            idle.animate().alpha(1f).setDuration(250).start();
-            status.setText(airplayName.trim());
+            final int ended = session;
+            mirroring = false;
+            hideConnecting(200);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            status.setText(airplayName.trim());
+            // Fade the idle screen in over the last video frame, then stop the decoders,
+            // so the picture never drops to black first
+            idle.animate().cancel();
+            idleContent.animate().cancel();
+            idleContent.setAlpha(1f);
+            idleContent.setScaleX(1f);
+            idleContent.setScaleY(1f);
+            if (idle.getVisibility() != View.VISIBLE) {
+                idle.setVisibility(View.VISIBLE);
+                idle.setAlpha(0f);
+                idle.setScaleX(1.04f);
+                idle.setScaleY(1.04f);
+            }
+            idle.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(EASE)
+                    .withEndAction(() -> { if (session == ended) player.stopAll(); }).start();
         });
     }
 
@@ -348,11 +436,24 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
             if (w <= 0 || h <= 0 || (w == videoW && h == videoH)) return;
             videoW = w;
             videoH = h;
-            layoutSurface();
+            if (!mirroring) { layoutSurface(); return; }
+            // Rotation mid-session: cover the jump with a quick dip to black
+            veil.animate().cancel();
+            veil.animate().alpha(1f).setDuration(120).withEndAction(() -> {
+                layoutSurface();
+                veil.animate().alpha(0f).setStartDelay(180).setDuration(260).setInterpolator(EASE).start();
+            }).start();
         });
     }
 
     @Override public void onFirstFrame() {
-        main.post(() -> idle.animate().alpha(0f).setDuration(300).withEndAction(() -> idle.setVisibility(View.GONE)).start());
+        // Short delay: the frame reaches the screen one vsync after it is released
+        main.postDelayed(() -> {
+            mirroring = true;
+            hideConnecting(220);
+            idle.animate().cancel();
+            idle.animate().alpha(0f).scaleX(1.06f).scaleY(1.06f).setDuration(520).setInterpolator(EASE)
+                    .withEndAction(() -> idle.setVisibility(View.GONE)).start();
+        }, 60);
     }
 }

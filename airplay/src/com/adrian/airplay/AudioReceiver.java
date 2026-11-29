@@ -65,6 +65,7 @@ final class AudioReceiver {
     }
 
     private void run() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
         byte[] buf = new byte[4096];
         while (!closed) {
             try {

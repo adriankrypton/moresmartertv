@@ -29,18 +29,23 @@ class FairPlayVideoDecryptor {
     }
 
     void decrypt(byte[] video) throws Exception {
+        decrypt(video, video.length);
+    }
+
+    /** Decrypts the first {@code length} bytes in place (the buffer may be larger and reused). */
+    void decrypt(byte[] video, int length) throws Exception {
         if (nextDecryptCount > 0) {
-            for (int i = 0; i < nextDecryptCount; i++) {
+            for (int i = 0; i < nextDecryptCount && i < length; i++) {
                 video[i] = (byte) (video[i] ^ og[(16 - nextDecryptCount) + i]);
             }
         }
 
-        int encryptlen = ((video.length - nextDecryptCount) / 16) * 16;
+        int encryptlen = ((length - nextDecryptCount) / 16) * 16;
+        // In-place update; the former arraycopy of the region onto itself did nothing but cost time
         aesCtrDecrypt.update(video, nextDecryptCount, encryptlen, video, nextDecryptCount);
-        System.arraycopy(video, nextDecryptCount, video, nextDecryptCount, encryptlen);
 
-        int restlen = (video.length - nextDecryptCount) % 16;
-        int reststart = video.length - restlen;
+        int restlen = (length - nextDecryptCount) % 16;
+        int reststart = length - restlen;
         nextDecryptCount = 0;
         if (restlen > 0) {
             Arrays.fill(og, (byte) 0);

@@ -38,17 +38,16 @@ public class SettingsActivity extends Activity {
         medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         regular = Typeface.create("sans-serif", Typeface.NORMAL);
 
-        FrameLayout root = new FrameLayout(this);
+        // Two columns like tvOS settings: artwork and title on the left, the list on the right.
+        // Separate columns, so the title can never run into the list.
+        LinearLayout root = new LinearLayout(this);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFF26221F, 0xFF161414, 0xFF0A0909}));
 
-        TextView title = text(34, 0xE6FFFFFF, bold);
-        title.setText("AirPlay-Einstellungen");
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2);
-        tp.setMargins(dp(80), dp(52), 0, 0);
-        root.addView(title, tp);
-
-        // Left illustration: the two AirPlay glyphs, large and dimmed
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER);
+        left.setPadding(dp(56), 0, dp(40), 0);
         LinearLayout art = new LinearLayout(this);
         art.setGravity(Gravity.CENTER_VERTICAL);
         art.setAlpha(0.85f);
@@ -60,19 +59,35 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams a2p = new LinearLayout.LayoutParams(dp(96), dp(96));
         a2p.leftMargin = dp(28);
         art.addView(a2, a2p);
-        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL);
-        ap.leftMargin = dp(70);
-        root.addView(art, ap);
+        left.addView(art);
+        // Short title that never wraps mid-word, with the section name beneath
+        TextView title = text(40, 0xF2FFFFFF, bold);
+        title.setText("AirPlay");
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.topMargin = dp(34);
+        left.addView(title, tp);
+        TextView sub = text(20, 0x99FFFFFF, medium);
+        sub.setText("Einstellungen");
+        sub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subp = new LinearLayout.LayoutParams(-2, -2);
+        subp.topMargin = dp(4);
+        left.addView(sub, subp);
+        root.addView(left, new LinearLayout.LayoutParams(0, -1, 1f));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
-        scroll.setPadding(0, dp(120), 0, dp(40));
+        // Rows dissolve towards the screen edges; Android also keeps the focused row clear of
+        // this zone when scrolling. The spacing lives inside the list, not as scroll padding,
+        // so the fade is drawn at the real edges (padding plus fade gave stripes).
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(64));
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(10), dp(72), dp(10), dp(72)); // side room for the focus zoom
         scroll.addView(list);
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(dp(520), -1, Gravity.END);
-        sp.rightMargin = dp(72);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(540), -1);
+        sp.rightMargin = dp(62);
         root.addView(scroll, sp);
         setContentView(root);
         render();
@@ -104,7 +119,7 @@ public class SettingsActivity extends Activity {
                 .setPositiveButton("OK", null).show());
 
         section("Netzwerk");
-        row("WLAN", in.getStringExtra(EXTRA_NETWORK), true, v -> {
+        row("Verbindung", in.getStringExtra(EXTRA_NETWORK), true, v -> {
             try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Exception ignored) { }
         });
         row("IP-Adresse", in.getStringExtra(EXTRA_IP), false, null);

@@ -122,13 +122,18 @@ public class AirPlay {
     }
 
     public void decryptVideo(byte[] video) throws Exception {
+        decryptVideo(video, video.length);
+    }
+
+    /** Decrypts the first {@code length} bytes of a reusable buffer in place. */
+    public void decryptVideo(byte[] video, int length) throws Exception {
         if (fairPlayVideoDecryptor == null) {
             if (!isFairPlayVideoDecryptorReady()) {
                 throw new IllegalStateException("FairPlayVideoDecryptor not ready!");
             }
             fairPlayVideoDecryptor = new FairPlayVideoDecryptor(getFairPlayAesKey(), pairing.getSharedSecret(), rtsp.getStreamConnectionID());
         }
-        fairPlayVideoDecryptor.decrypt(video);
+        fairPlayVideoDecryptor.decrypt(video, length);
     }
 
     public void decryptAudio(byte[] audio, int audioLength) throws Exception {

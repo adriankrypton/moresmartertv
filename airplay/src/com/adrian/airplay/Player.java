@@ -46,6 +46,9 @@ final class Player implements MediaSink {
         firstFrameSeen = false;
     }
 
+    /** A new session starts: report its first frame again, even if the decoder is reused. */
+    synchronized void resetFirstFrame() { firstFrameSeen = false; }
+
     void setVolume(float v) {
         volume = v;
         AudioTrack t = track;
@@ -66,6 +69,9 @@ final class Player implements MediaSink {
             f.setByteBuffer("csd-1", ByteBuffer.wrap(withStartCode(pps)));
             f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
             f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4 << 20);
+            // Real-time session at up to 60 fps (see maxFPS in info-response.xml)
+            f.setInteger(MediaFormat.KEY_PRIORITY, 0);
+            f.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
             video = MediaCodec.createDecoderByType("video/avc");
             video.configure(f, surface, null, 0);
             video.start();
@@ -77,29 +83,48 @@ final class Player implements MediaSink {
         }
     }
 
-    @Override public void onVideoFrame(byte[] annexB) {
+    // Statistics, logged every 5 s while mirroring (adb logcat -s AirPlayRx)
+    private int statIn, statOut, statLate, statInputDrop;
+    private long statLagSum, statLagMax, statSince;
+
+    @Override public void onVideoFrame(byte[] annexB, int length) {
         MediaCodec codec;
         synchronized (this) { codec = video; }
         if (codec == null) return;
         try {
-            int i = codec.dequeueInputBuffer(50_000);
-            if (i < 0) return;
+            // Wait for the decoder rather than dropping: a lost frame breaks every frame that
+            // references it (blocks until the next key frame). Give up only if it is stuck.
+            int i = -1;
+            for (int tries = 0; i < 0 && tries < 10; tries++) i = codec.dequeueInputBuffer(50_000);
+            if (i < 0) { statInputDrop++; return; }
             ByteBuffer b = codec.getInputBuffer(i);
             b.clear();
-            b.put(annexB);
-            codec.queueInputBuffer(i, 0, annexB.length, System.nanoTime() / 1000, 0);
+            b.put(annexB, 0, length);
+            codec.queueInputBuffer(i, 0, length, System.nanoTime() / 1000, 0);
+            statIn++;
         } catch (Exception e) {
             Log.w(RtspServer.TAG, "video input: " + e);
         }
     }
 
     private void drainVideo(MediaCodec codec) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        long lastRender = 0;
+        statSince = System.nanoTime();
         try {
             while (true) {
                 int o = codec.dequeueOutputBuffer(info, 100_000);
+                long now = System.nanoTime();
                 if (o >= 0) {
-                    codec.releaseOutputBuffer(o, true);
+                    long lag = now / 1000 - info.presentationTimeUs; // queued -> decoded, in µs
+                    // Catch up instead of showing stale pictures: skip a frame that is far behind,
+                    // but still show at least ~10 per second so the picture never freezes.
+                    boolean render = lag < 150_000 || now - lastRender > 100_000_000L;
+                    codec.releaseOutputBuffer(o, render);
+                    if (render) { lastRender = now; statOut++; } else statLate++;
+                    statLagSum += lag;
+                    if (lag > statLagMax) statLagMax = lag;
                     if (!firstFrameSeen) { firstFrameSeen = true; listener.onFirstFrame(); }
                 } else if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat f = codec.getOutputFormat();
@@ -110,10 +135,25 @@ final class Player implements MediaSink {
                     }
                     listener.onVideoSize(w, h);
                 }
+                if (now - statSince > 5_000_000_000L) logStats(now);
             }
         } catch (Exception ignored) {
             // codec released
         }
+    }
+
+    private void logStats(long now) {
+        float secs = (now - statSince) / 1e9f;
+        int decoded = statOut + statLate;
+        if (statIn > 0 || decoded > 0) {
+            Log.i(RtspServer.TAG, String.format(java.util.Locale.ROOT,
+                    "video: in %.1f fps, shown %.1f fps, late-skipped %d, input-dropped %d, decode lag avg %d ms / max %d ms",
+                    statIn / secs, statOut / secs, statLate, statInputDrop,
+                    decoded == 0 ? 0 : statLagSum / decoded / 1000, statLagMax / 1000));
+        }
+        statIn = statOut = statLate = statInputDrop = 0;
+        statLagSum = statLagMax = 0;
+        statSince = now;
     }
 
     private void releaseVideo() {
@@ -193,6 +233,7 @@ final class Player implements MediaSink {
     }
 
     private void drainAudio(MediaCodec codec, AudioTrack t) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] pcm = new byte[16384];
         try {
