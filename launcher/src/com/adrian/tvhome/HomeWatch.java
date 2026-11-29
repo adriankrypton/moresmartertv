@@ -39,8 +39,13 @@ public class HomeWatch extends Service {
     static void start(Context c) {
         try {
             c.getPackageManager().getPackageInfo(AMAZON_LAUNCHER, 0);
-            c.startService(new Intent(c, HomeWatch.class));
-        } catch (PackageManager.NameNotFoundException ignored) { }
+            Intent i = new Intent(c, HomeWatch.class);
+            // From a broadcast the app is in the background, where Android 8+ refuses startService
+            if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+        } catch (PackageManager.NameNotFoundException ignored) {
+        } catch (RuntimeException e) {
+            android.util.Log.w("TvHome", "HomeWatch not started", e);
+        }
     }
 
     private final Runnable check = new Runnable() {
@@ -137,10 +142,11 @@ public class HomeWatch extends Service {
                         | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getActivity(this, 0, i, flags);
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        boolean exactAllowed = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+        if (android.os.Build.VERSION.SDK_INT >= 28 && exactAllowed) {
             // Fire OS 7+: alarms fire from system_server, which is exempt from the hold
-            ((AlarmManager) getSystemService(ALARM_SERVICE))
-                    .setExact(AlarmManager.RTC_WAKEUP, System.currentTimeMillis(), pi);
+            am.setExact(AlarmManager.RTC_WAKEUP, System.currentTimeMillis(), pi);
         } else {
             // Fire OS 6 (Android 7): no way around the hold without root. The start is queued
             // and lands when the hold ends; until then the overlay shows the launcher.
@@ -152,7 +158,17 @@ public class HomeWatch extends Service {
         super.onCreate();
         instance = this;
         // Foreground, so Fire OS does not stop the watcher in the background
-        android.app.Notification n = new android.app.Notification.Builder(this)
+        android.app.Notification.Builder nb;
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            // Android 8+ rejects a foreground notification without a channel
+            android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+            nm.createNotificationChannel(new android.app.NotificationChannel("watch", "Startbildschirm",
+                    android.app.NotificationManager.IMPORTANCE_MIN));
+            nb = new android.app.Notification.Builder(this, "watch");
+        } else {
+            nb = new android.app.Notification.Builder(this);
+        }
+        android.app.Notification n = nb
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle("MoreSmarterTV")
                 .setContentText("Startbildschirm aktiv")

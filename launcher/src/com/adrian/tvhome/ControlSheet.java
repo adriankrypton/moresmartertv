@@ -42,6 +42,7 @@ final class ControlSheet {
     private final TextView valueText, statusText;
     private final LinearLayout presets;
     private final Runnable commit;
+    private boolean pending;
     private FrameLayout root;
     private View cardView;
     private boolean closing;
@@ -58,7 +59,7 @@ final class ControlSheet {
         this.format = format;
         this.change = change;
         this.fillColors = fillColors;
-        commit = () -> change.apply(this.value);
+        commit = () -> { pending = false; change.apply(this.value); };
 
         Typeface regular = Typeface.create("sans-serif", Typeface.NORMAL);
         Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -158,6 +159,8 @@ final class ControlSheet {
         dialog.setContentView(root);
         dialog.setOnDismissListener(d -> {
             Net.MAIN.removeCallbacks(commit);
+            // Closing right after a change still sends it instead of dropping it
+            if (pending) { pending = false; commit.run(); }
             if (BLUR) act.getWindow().getDecorView().setRenderEffect(null);
         });
         render();
@@ -226,6 +229,7 @@ final class ControlSheet {
         value = Math.max(min, Math.min(max, Math.round(v / step) * step));
         render();
         if (apply) {
+            pending = true;
             Net.MAIN.removeCallbacks(commit);
             Net.MAIN.postDelayed(commit, 450);
         }

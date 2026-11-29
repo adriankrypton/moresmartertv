@@ -126,8 +126,12 @@ public class AmbientDream extends DreamService {
         Net.MAIN.post(tick);
     }
 
+    /** Set once the screensaver ends; a late photo download must not restart the slideshow. */
+    private volatile boolean stopped;
+
     @Override public void onDreamingStopped() {
         super.onDreamingStopped();
+        stopped = true;
         Net.MAIN.removeCallbacks(tick);
         Net.MAIN.removeCallbacks(slide);
     }
@@ -165,6 +169,7 @@ public class AmbientDream extends DreamService {
                 if (bg != null) list.add(new String[]{bg, ""});
             }
             Net.MAIN.post(() -> {
+                if (stopped) return;
                 photos.clear();
                 photos.addAll(list);
                 if (!photos.isEmpty()) {

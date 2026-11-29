@@ -27,7 +27,9 @@ final class Net {
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static File cacheDir;
 
-    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(64 * 1024 * 1024) {
+    // At most an eighth of the heap, so small Fire TV sticks don't run out of memory
+    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(
+            (int) Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 8)) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
 
@@ -44,15 +46,19 @@ final class Net {
             os.write(postJson.getBytes("UTF-8"));
             os.close();
         }
-        if (c.getResponseCode() >= 400) throw new RuntimeException("HTTP " + c.getResponseCode());
-        InputStream in = c.getInputStream();
-        ByteArrayOutputStream bo = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384];
-        int n;
-        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-        in.close();
-        c.disconnect();
-        return bo.toByteArray();
+        try {
+            int code = c.getResponseCode();
+            if (code >= 400) throw new RuntimeException("HTTP " + code);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            }
+            return bo.toByteArray();
+        } finally {
+            c.disconnect();
+        }
     }
 
     static String text(String url, String postJson) throws Exception {
@@ -67,14 +73,16 @@ final class Net {
             Bitmap b = null;
             try {
                 File f = cacheDir == null ? null : new File(cacheDir, "img_" + md5(url));
-                byte[] data;
                 if (f != null && f.exists()) {
-                    data = readAll(f);
+                    byte[] data = readAll(f);
+                    b = BitmapFactory.decodeByteArray(data, 0, data.length);
+                    if (b == null) f.delete(); // broken cache entry: fetch again next time
                 } else {
-                    data = fetch(url, null);
-                    if (f != null) { FileOutputStream fo = new FileOutputStream(f); fo.write(data); fo.close(); }
+                    byte[] data = fetch(url, null);
+                    b = BitmapFactory.decodeByteArray(data, 0, data.length);
+                    // Only cache real images, never an error or captive-portal page
+                    if (b != null && f != null) { try (FileOutputStream fo = new FileOutputStream(f)) { fo.write(data); } }
                 }
-                b = BitmapFactory.decodeByteArray(data, 0, data.length);
             } catch (Exception ignored) { }
             if (b != null) MEM.put(url, b);
             final Bitmap res = b;

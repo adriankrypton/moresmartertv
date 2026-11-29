@@ -586,14 +586,17 @@ final class SmartHomePage extends LinearLayout {
                     r.setpoint = v;
                     renderAccessories();
                     renderHeader();
+                    final boolean isHmip = r.hmipGroup != null;
                     Net.IO.execute(() -> {
                         try {
-                            boolean isHmip = r.hmipGroup != null;
                             if (isHmip) hmip.setSetpoint(r.hmipGroup, v);
                             else bosch.setSetpoint(r.climateDevice, v);
                             // one confirming read of just that system
                             Net.MAIN.postDelayed(() -> refreshHeating(!isHmip, isHmip), 5000);
-                        } catch (Exception ignored) { }
+                        } catch (Exception e) {
+                            // The write failed: re-read so the tile shows the real target again
+                            Net.MAIN.post(() -> refreshHeating(!isHmip, isHmip));
+                        }
                     });
                 });
         cs.preset("Komfort  22°", null, () -> cs.set(22, true))
@@ -707,10 +710,12 @@ final class SmartHomePage extends LinearLayout {
                     .setPositiveButton("OK", null).show();
             return;
         }
-        String[] names = new String[rooms.size() + 1];
+        // Snapshot: a refresh may replace the list while the dialog is open
+        final List<Bosch.Room> snap = new java.util.ArrayList<>(rooms);
+        String[] names = new String[snap.size() + 1];
         names[0] = "Durchschnitt aller Räume";
-        for (int i = 0; i < rooms.size(); i++) {
-            Bosch.Room r = rooms.get(i);
+        for (int i = 0; i < snap.size(); i++) {
+            Bosch.Room r = snap.get(i);
             names[i + 1] = r.name + (r.hmipGroup != null ? "  ·  Homematic" : "  ·  Bosch")
                     + (Double.isNaN(r.current) ? "" : "  ·  " + fmt(r.current) + "°");
         }
@@ -718,7 +723,7 @@ final class SmartHomePage extends LinearLayout {
                 .setTitle("Heizung neben der Uhrzeit")
                 .setItems(names, (d, w) -> {
                     act.getSharedPreferences("home", Activity.MODE_PRIVATE).edit()
-                            .putString("climateRoom", w == 0 ? null : rooms.get(w - 1).id).apply();
+                            .putString("climateRoom", w == 0 ? null : snap.get(w - 1).id).apply();
                     renderHeader();
                 }).show();
     }

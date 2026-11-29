@@ -10,7 +10,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 # Third-party libraries come from Maven Central (not committed)
 mkdir -p libs
 M=https://repo1.maven.org/maven2
-for u in net/i2p/crypto/eddsa/0.3.0/eddsa-0.3.0.jar org/whispersystems/curve25519-java/0.5.0/curve25519-java-0.5.0.jar          com/googlecode/plist/dd-plist/1.23/dd-plist-1.23.jar org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar; do
+for u in net/i2p/crypto/eddsa/0.3.0/eddsa-0.3.0.jar org/whispersystems/curve25519-java/0.5.0/curve25519-java-0.5.0.jar          com/googlecode/plist/dd-plist/1.28/dd-plist-1.28.jar org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar; do
   [ -f "libs/$(basename $u)" ] || curl -sfSL -o "libs/$(basename $u)" "$M/$u"
 done
 CP="$JAR;$(ls libs/*.jar | tr '\n' ';')"

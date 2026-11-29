@@ -56,16 +56,29 @@ final class RtspServer {
 
     void setName(String n) { name = n; }
 
+    /** Limits that keep a misbehaving LAN host from exhausting memory or threads. */
+    private static final int MAX_CONNECTIONS = 4, MAX_BODY = 1 << 20, MAX_LINE = 8192, MAX_HEADERS = 64;
+    private final java.util.concurrent.Semaphore slots = new java.util.concurrent.Semaphore(MAX_CONNECTIONS);
+    private final java.util.Set<Socket> sockets = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
     void start() throws IOException {
-        server = new ServerSocket(PORT);
+        // Reuse must be set before binding, or a quick restart fails with "Address already in use"
+        server = new ServerSocket();
         server.setReuseAddress(true);
+        server.bind(new java.net.InetSocketAddress(PORT));
         running = true;
+        final ServerSocket srv = server;
         new Thread(() -> {
             while (running) {
                 try {
-                    Socket s = server.accept();
-                    new Thread(() -> serve(s), "rtsp-conn").start();
-                } catch (IOException e) {
+                    Socket s = srv.accept();
+                    if (!slots.tryAcquire()) { s.close(); continue; }
+                    s.setSoTimeout(120_000); // mirroring keeps the control channel busy with /feedback
+                    sockets.add(s);
+                    new Thread(() -> {
+                        try { serve(s); } finally { sockets.remove(s); slots.release(); }
+                    }, "rtsp-conn").start();
+                } catch (Throwable e) {
                     if (running) Log.w(TAG, "accept", e);
                 }
             }
@@ -75,12 +88,16 @@ final class RtspServer {
     void stop() {
         running = false;
         try { server.close(); } catch (Exception ignored) { }
+        // Also end open sessions, so nothing keeps playing after the app leaves the screen
+        for (Socket s : sockets) try { s.close(); } catch (Exception ignored) { }
     }
 
     // ---------------------------------------------------------------- per connection
 
     private static final class Conn {
         final AirPlay airPlay = new AirPlay();
+        /** The device that opened the control channel; media ports only accept it. */
+        java.net.InetAddress peer;
         MirrorReceiver mirror;
         AudioReceiver audio;
         DatagramSocket timing;
@@ -94,6 +111,7 @@ final class RtspServer {
 
     private void serve(Socket s) {
         Conn c = new Conn();
+        c.peer = s.getInetAddress();
         Log.i(TAG, "connection from " + s.getInetAddress());
         try (Socket sock = s) {
             sock.setTcpNoDelay(true);
@@ -106,10 +124,12 @@ final class RtspServer {
                 Map<String, String> headers = new LinkedHashMap<>();
                 String line;
                 while ((line = readLine(in)) != null && !line.isEmpty()) {
+                    if (headers.size() >= MAX_HEADERS) throw new IOException("too many headers");
                     int i = line.indexOf(':');
                     if (i > 0) headers.put(line.substring(0, i).trim().toLowerCase(Locale.ROOT), line.substring(i + 1).trim());
                 }
                 int len = headers.containsKey("content-length") ? Integer.parseInt(headers.get("content-length")) : 0;
+                if (len < 0 || len > MAX_BODY) throw new IOException("bad content length " + len);
                 byte[] body = new byte[len];
                 int off = 0;
                 while (off < len) {
@@ -128,7 +148,8 @@ final class RtspServer {
                 out.write(r.bytes());
                 out.flush();
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            // Throwable: a malformed request must end only this connection, never the app
             Log.i(TAG, "connection closed: " + e);
         } finally {
             boolean hadMirror = c.mirror != null;
@@ -198,7 +219,7 @@ final class RtspServer {
         }
         if (info.getStreamType() == MediaStreamInfo.StreamType.VIDEO) {
             if (c.mirror != null) c.mirror.close();
-            c.mirror = new MirrorReceiver(c.airPlay, sink);
+            c.mirror = new MirrorReceiver(c.airPlay, sink, c.peer);
             c.mirror.start();
             listener.onSessionStart();
             NSArray streams = new NSArray(1);
@@ -213,7 +234,7 @@ final class RtspServer {
             AudioStreamInfo ai = (AudioStreamInfo) info;
             Log.i(TAG, "audio ct=" + ai.getCompressionType() + " fmt=" + ai.getAudioFormat() + " spf=" + ai.getSamplesPerFrame());
             if (c.audio != null) c.audio.close();
-            c.audio = new AudioReceiver(c.airPlay, sink, ai);
+            c.audio = new AudioReceiver(c.airPlay, sink, ai, c.peer);
             c.audio.start();
             NSArray streams = new NSArray(1);
             NSDictionary s = new NSDictionary();
@@ -246,6 +267,7 @@ final class RtspServer {
         while ((ch = in.read()) != -1) {
             if (ch == '\n') break;
             if (ch != '\r') b.write(ch);
+            if (b.size() > MAX_LINE) throw new IOException("line too long");
         }
         if (ch == -1 && b.size() == 0) return null;
         return b.toString("UTF-8");

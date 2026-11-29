@@ -73,7 +73,11 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
         try {
             server = new RtspServer(name, id, this, player);
             server.start();
+            final boolean[] retried = {false};
             bonjour = new Bonjour(this, () -> main.post(() -> {
+                // Late callback after onStop, or the fallback name failed too: give up quietly
+                if (bonjour == null || server == null || retried[0]) return;
+                retried[0] = true;
                 // Name already used by another mDNS service on the TV: retry with a suffix.
                 String alt = deviceName() + " AirPlay";
                 airplayName = alt;

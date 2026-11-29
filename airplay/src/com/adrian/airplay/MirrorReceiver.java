@@ -19,7 +19,10 @@ final class MirrorReceiver {
     private volatile Socket socket;
     private volatile boolean closed;
 
-    MirrorReceiver(AirPlay airPlay, MediaSink sink) throws IOException {
+    private final java.net.InetAddress peer;
+
+    MirrorReceiver(AirPlay airPlay, MediaSink sink, java.net.InetAddress peer) throws IOException {
+        this.peer = peer;
         this.airPlay = airPlay;
         this.sink = sink;
         this.server = new ServerSocket(0);
@@ -39,7 +42,15 @@ final class MirrorReceiver {
 
     private void run() {
         try {
-            socket = server.accept();
+            // Only the device that set up the session may feed the decoder
+            Socket s;
+            while (true) {
+                s = server.accept();
+                if (peer == null || peer.equals(s.getInetAddress())) break;
+                Log.w(RtspServer.TAG, "mirror connection from foreign host " + s.getInetAddress());
+                s.close();
+            }
+            socket = s;
             socket.setReceiveBufferSize(1 << 20);
             DataInputStream in = new DataInputStream(socket.getInputStream());
             byte[] header = new byte[128];
@@ -49,7 +60,8 @@ final class MirrorReceiver {
                 ByteBuffer hb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
                 int size = hb.getInt(0);
                 int type = hb.getShort(4) & 0xff;
-                if (size < 0 || size > 8 << 20) throw new IOException("bad payload size " + size);
+                // Matches the decoder's KEY_MAX_INPUT_SIZE in Player
+                if (size < 0 || size > 4 << 20) throw new IOException("bad payload size " + size);
                 byte[] payload = new byte[size];
                 in.readFully(payload);
                 if (type == 0) {

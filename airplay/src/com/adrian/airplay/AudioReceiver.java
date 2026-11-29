@@ -17,7 +17,10 @@ final class AudioReceiver {
     private volatile boolean closed;
     private int lastSeq = -1;
 
-    AudioReceiver(AirPlay airPlay, MediaSink sink, AudioStreamInfo info) throws Exception {
+    private final java.net.InetAddress peer;
+
+    AudioReceiver(AirPlay airPlay, MediaSink sink, AudioStreamInfo info, java.net.InetAddress peer) throws Exception {
+        this.peer = peer;
         this.airPlay = airPlay;
         this.sink = sink;
         this.data = new DatagramSocket(0);
@@ -67,6 +70,7 @@ final class AudioReceiver {
             try {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
                 data.receive(p);
+                if (peer != null && !peer.equals(p.getAddress())) continue; // only the paired sender
                 int len = p.getLength();
                 if (len <= 12) continue;
                 int seq = ((buf[2] & 0xff) << 8) | (buf[3] & 0xff);
@@ -80,9 +84,11 @@ final class AudioReceiver {
                 System.arraycopy(buf, 12, frame, 0, n);
                 airPlay.decryptAudio(frame, n);
                 sink.onAudioFrame(frame, n);
+            } catch (java.net.SocketException e) {
+                return; // socket closed
             } catch (Exception e) {
-                if (!closed) Log.w(RtspServer.TAG, "audio", e);
-                return;
+                // One bad packet must not silence the rest of the session
+                if (!closed) Log.w(RtspServer.TAG, "audio packet dropped", e);
             }
         }
     }

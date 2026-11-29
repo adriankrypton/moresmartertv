@@ -611,7 +611,7 @@ public class MainActivity extends Activity {
                         + "&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m"
                         + "&hourly=temperature_2m,weather_code,is_day"
                         + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-                        + "&timezone=Europe%2FBerlin&forecast_days=2";
+                        + "&timezone=auto&forecast_days=2";
                 final String s = Net.text(url, null);
                 new JSONObject(s).getJSONObject("current");
                 prefs.edit().putString("weather2", s).apply();
@@ -640,7 +640,10 @@ public class MainActivity extends Activity {
             // Next five hours, starting with the current hour.
             JSONObject hourly = w.getJSONObject("hourly");
             JSONArray times = hourly.getJSONArray("time");
-            String nowHour = new SimpleDateFormat("yyyy-MM-dd'T'HH:00", Locale.ROOT).format(new Date());
+            // "Now" in the place's own time zone, as reported by the forecast itself
+            String curTime = cur.optString("time", "");
+            String nowHour = curTime.length() >= 13 ? curTime.substring(0, 13) + ":00"
+                    : new SimpleDateFormat("yyyy-MM-dd'T'HH:00", Locale.ROOT).format(new Date());
             int start = 0;
             for (int i = 0; i < times.length(); i++) {
                 if (times.getString(i).compareTo(nowHour) >= 0) { start = i; break; }
@@ -850,6 +853,8 @@ public class MainActivity extends Activity {
 
     private void setBackdrop(final String url, long delay) {
         if (pendingBg != null) Net.MAIN.removeCallbacks(pendingBg);
+        // Remember the wish even when it is already showing, so an older download can't win
+        latestBg = url;
         if (url == null || url.equals(bgUrl)) return;
         pendingBg = () -> Net.bitmap(url, b -> {
             if (!url.equals(bgUrl) && url.equals(latestBg)) {
