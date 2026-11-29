@@ -21,16 +21,11 @@ final class Hmip {
 
     private final String rest, sgtin, clientAuth, authToken;
 
-    /** Throws if the launcher has not been coupled (no assets/hmip.json). */
+    /** Throws if the launcher has not been coupled (no Homematic entry in the vault). */
     Hmip(Context c) throws Exception {
-        JSONObject cfg;
-        try (InputStream in = c.getAssets().open("hmip.json")) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-            cfg = new JSONObject(b.toString("UTF-8"));
-        }
+        String s = Vault.getString(c, Vault.HMIP);
+        if (s == null) throw new IllegalStateException("Homematic IP not paired");
+        JSONObject cfg = new JSONObject(s);
         rest = cfg.getString("urlREST");
         sgtin = cfg.getString("sgtin");
         clientAuth = cfg.getString("clientAuth");

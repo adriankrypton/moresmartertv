@@ -7,6 +7,8 @@ build/
 *.jks
 *.p12
 *.pem
+launcher/pairing/out/
+# Old location (before the vault); the build refuses to pack these
 launcher/assets/hmip.json
 launcher/assets/bosch-client.p12
 launcher/assets/home.json

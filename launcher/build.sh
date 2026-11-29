@@ -8,6 +8,14 @@ JAR="$SDK/platforms/android-34/android.jar"
 export JAVA_HOME="${JAVA_HOME:-$(ls -d ~/.jdks/jdk-17* | head -1)}"
 export PATH="$JAVA_HOME/bin:$PATH"
 
+# Credentials belong in the encrypted vault on the TV (pairing/push-secrets.py), never in the APK
+for f in hmip.json bosch-client.p12 home.json; do
+  if [ -f "assets/$f" ]; then
+    echo "assets/$f gefunden: Zugangsdaten gehören nach pairing/out/ und werden mit pairing/push-secrets.py übertragen." >&2
+    exit 1
+  fi
+done
+
 rm -rf build && mkdir -p build/res build/gen build/classes build/dex
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml \

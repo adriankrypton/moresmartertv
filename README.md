@@ -85,7 +85,7 @@ unter <IP:Port> komplett ein:
 6. Frag mich, welche Smart-Home-Geräte ich habe (Govee-LED, Homematic IP Access Point,
    Bosch Smart Home Controller): trag IP-Adressen und Namen ein und kopple die Heizungen mit den
    Skripten aus launcher/pairing – Passwörter und Codes gebe ich selbst im Terminal ein.
-   Baue danach den Launcher neu und installiere ihn.
+   Übertrage alles mit launcher/pairing/push-secrets.py an die Box (kein Neubau nötig).
 7. Zeig mir zum Schluss Screenshots von Startseite und Home-Tab und erkläre mir,
    wie ich alles wieder rückgängig mache.
 ```
@@ -114,16 +114,18 @@ Startbildschirm ein. Zeig mir danach einen Screenshot vom Fernseher.
 
 ```text
 Trag in MoreSmarterTV meine Geräte ein: Govee-LED-Streifen unter <IP> mit dem Namen <Name>,
-Bosch Smart Home Controller unter <IP>. Baue den Launcher neu und installiere ihn.
+Bosch Smart Home Controller unter <IP>. Schreib sie in launcher/pairing/out/home.json und
+übertrage sie mit launcher/pairing/push-secrets.py an die Box.
 ```
 
-**4. Heizung koppeln** (Zugangsdaten bleiben lokal und kommen nie ins Repository)
+**4. Heizung koppeln** (Zugangsdaten kommen nie ins Repository oder in die APK)
 
 ```text
 Kopple MoreSmarterTV mit meinem Homematic IP Access Point über launcher/pairing/register-hmip.py
 und mit meinem Bosch Smart Home Controller über launcher/pairing/register-bosch.py. Öffne die
 Skripte jeweils in einem Terminal-Tab, damit ich SGTIN bzw. Systempasswort selbst eingebe, und
-sag mir, wann ich die Taste am Gerät drücken soll. Baue danach den Launcher neu und installiere ihn.
+sag mir, wann ich die Taste am Gerät drücken soll. Die Skripte übertragen die Zugangsdaten danach
+selbst verschlüsselt auf die Box.
 ```
 
 **5. Bildschirmschoner aktivieren**
@@ -219,21 +221,34 @@ Die AirPlay-App braucht Android 12 und läuft daher nicht auf Fire TV.
 
 ## Smart Home koppeln
 
-Zugangsdaten werden **nicht** im Repository gespeichert. Die Kopplungsskripte legen sie in
-`launcher/assets/` ab (per `.gitignore` ausgeschlossen); danach den Launcher neu bauen.
+Zugangsdaten landen **weder im Repository noch in der APK**. Die Kopplungsskripte legen sie in
+`launcher/pairing/out/` ab (per `.gitignore` ausgeschlossen) und schicken sie per adb an den
+Launcher. Dort liegen sie verschlüsselt im privaten App-Speicher; der Schlüssel steckt im
+Android-Keystore der Box und verlässt sie nie. Android-Backups sind für den Launcher abgeschaltet.
+Senden darf nur die adb-Shell, keine andere App auf der Box. Ein Neubau des Launchers ist nicht
+nötig, der Home-Tab übernimmt neue Daten beim nächsten Öffnen.
 
-- **Bosch Smart Home:** `python launcher/pairing/register-bosch.py <controller-ip> <gerätename>` –
+- **Bosch Smart Home:** `python launcher/pairing/register-bosch.py <controller-ip> <gerätename> [adb-seriennummer]` –
   Systempasswort eingeben, dann die Taste am Controller kurz drücken (Controller II).
   Jeder Fernseher braucht einen eigenen Gerätenamen, sonst ersetzt die zweite Kopplung die erste.
-- **Homematic IP:** `python launcher/pairing/register-hmip.py` – SGTIN des Access Points
-  eingeben (Aufkleber, beginnt mit `3014F711`), dann die blaue Taste drücken.
+- **Homematic IP:** `python launcher/pairing/register-hmip.py [adb-seriennummer]` – SGTIN des
+  Access Points eingeben (Aufkleber, beginnt mit `3014F711`), dann die blaue Taste drücken.
 
-Eigene Geräte stehen in `launcher/assets/home.json` (per `.gitignore` ausgeschlossen):
+Eigene Geräte stehen in `launcher/pairing/out/home.json`:
 
 ```json
 { "govee": { "ip": "192.168.1.50", "name": "LED Strip" },
   "bosch": "192.168.1.60" }
 ```
+
+Übertragen (auch nach Änderungen an `home.json` oder auf einen weiteren Fernseher):
+
+```bash
+python launcher/pairing/push-secrets.py <tv-ip>:<port>
+```
+
+Löschen: `adb shell am broadcast -n com.adrian.tvhome/.SecretsImport --es clear hmip.json,bosch-client.p12,home.json`.
+Der Build bricht ab, falls noch Zugangsdaten in `launcher/assets/` liegen.
 
 Ohne Eintrag sucht der Launcher Govee-Lampen selbst im Netz (dafür in der Govee-App
 „LAN-Steuerung“ aktivieren).

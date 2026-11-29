@@ -9,8 +9,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
 /**
- * Personal device settings. They live in {@code assets/home.json} (excluded from git) or are
- * found at runtime, so no addresses or names of a real household end up in the source:
+ * Personal device settings. They live in the encrypted {@link Vault} (sent over adb, see
+ * launcher/pairing) or are found at runtime, so no addresses or names of a real household end
+ * up in the source or the APK:
  *
  * <pre>
  * { "govee": { "ip": "192.168.1.50", "name": "LED Strip" },
@@ -23,17 +24,20 @@ final class Config {
 
     private static synchronized JSONObject file(Context c) {
         if (file != null) return file;
-        try (InputStream in = c.getAssets().open("home.json")) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-            file = new JSONObject(b.toString("UTF-8"));
+        try {
+            String s = Vault.getString(c, Vault.HOME);
+            file = s == null ? new JSONObject() : new JSONObject(s);
         } catch (Exception e) {
             file = new JSONObject();
         }
         return file;
     }
+
+    /** Bumped on every import, so open pages know to reconnect with the new credentials. */
+    static volatile int generation;
+
+    /** Called after new settings or credentials were imported. */
+    static synchronized void reload() { file = null; generation++; }
 
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("home", Context.MODE_PRIVATE);

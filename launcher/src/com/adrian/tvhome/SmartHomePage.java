@@ -63,8 +63,7 @@ final class SmartHomePage extends LinearLayout {
             govee = new Govee(found[0]);
             refreshLamp();
         });
-        try { bosch = new Bosch(a); } catch (Exception e) { android.util.Log.w("TvHome", "bosch init", e); }
-        try { hmip = new Hmip(a); } catch (Exception ignored) { }
+        connectHeating();
 
         setOrientation(VERTICAL);
         setClipChildren(false);
@@ -78,8 +77,24 @@ final class SmartHomePage extends LinearLayout {
         mergeRooms();
     }
 
+    private int configGeneration = -1;
+
+    /** (Re)creates the heating clients from the vault; not paired or not configured leaves them null. */
+    private void connectHeating() {
+        configGeneration = Config.generation;
+        try { bosch = new Bosch(act); } catch (Exception e) { bosch = null; android.util.Log.i("TvHome", "bosch: " + e.getMessage()); }
+        try { hmip = new Hmip(act); } catch (Exception e) { hmip = null; android.util.Log.i("TvHome", "hmip: " + e.getMessage()); }
+    }
+
     void onShow() {
         shown = true;
+        if (configGeneration != Config.generation) {
+            // New credentials arrived over adb: reconnect and fetch right away
+            connectHeating();
+            boschState = LOADING;
+            hmipState = LOADING;
+            lastOpenFetch = 0;
+        }
         // Heating is fetched only when the page opens (and after a change), never polled.
         // Focus passing over the tab also opens the page, so allow at most one fetch a minute.
         long now = System.currentTimeMillis();

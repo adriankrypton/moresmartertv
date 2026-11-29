@@ -1,20 +1,23 @@
 """Registers the TV launcher as a client on the Bosch Smart Home Controller.
 
 Enter the system password, then hold the button on the controller until the
-LEDs flash. The script waits for pairing mode and registers automatically.
+LEDs flash. The script waits for pairing mode and registers automatically, then sends the
+client certificate to the TV with push-secrets.py (third argument: adb serial, optional).
+Certificate and key stay in pairing/out/ (kept out of git).
 """
 import base64, getpass, json, os, socket, ssl, subprocess, sys, time, urllib.request
 
 if len(sys.argv) < 2:
-    sys.exit("Aufruf: python register-bosch.py <IP des Bosch Smart Home Controllers> [Gerätename]")
+    sys.exit("Aufruf: python register-bosch.py <IP des Bosch Smart Home Controllers> [Gerätename] [adb-Seriennummer]")
 HOST = sys.argv[1]
 # Each TV needs its own client id, otherwise pairing a second device replaces the first
 DEVICE = sys.argv[2] if len(sys.argv) > 2 else "tv"
 CLIENT_ID = "oss_tvhome_" + "".join(ch for ch in DEVICE.lower() if ch.isalnum())
 here = os.path.dirname(os.path.abspath(__file__))
-assets = os.path.join(here, "..", "assets")
-cert, key = os.path.join(here, "client-cert.pem"), os.path.join(here, "client-key.pem")
-p12 = os.path.join(assets, "bosch-client.p12")
+out = os.path.join(here, "out")
+os.makedirs(out, exist_ok=True)
+cert, key = os.path.join(out, "client-cert.pem"), os.path.join(out, "client-key.pem")
+p12 = os.path.join(out, "bosch-client.p12")
 
 # Client certificate for the launcher (kept out of git, see .gitignore)
 if not os.path.exists(cert):
@@ -41,7 +44,8 @@ for _ in range(300):
     try:
         req = urllib.request.Request(f"https://{HOST}:8443/smarthome/clients", body, headers, method="POST")
         with urllib.request.urlopen(req, context=ctx, timeout=10) as r:
-            print("HTTP", r.status, "- erfolgreich registriert")
+            print("HTTP", r.status, "- erfolgreich registriert. Sende das Zertifikat an den Fernseher ...")
+            subprocess.run([sys.executable, os.path.join(here, "push-secrets.py")] + sys.argv[3:4])
             break
     except urllib.error.HTTPError as e:
         print("HTTP", e.code, e.read().decode(errors="replace")[:300])

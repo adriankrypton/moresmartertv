@@ -2,9 +2,11 @@
 
 Run it, enter the SGTIN printed on the back of the access point
 (e.g. 3014-F711-A000-xxxx-xxxx-xxxx), then press the blue button on the
-access point when asked. Writes ../assets/hmip.json (kept out of git).
+access point when asked. Writes pairing/out/hmip.json (kept out of git) and sends it to the
+TV with push-secrets.py; pass the adb serial (e.g. 192.168.1.40:5555) as first argument if
+more than one device is connected.
 """
-import hashlib, json, os, sys, time, urllib.request, uuid
+import hashlib, json, os, subprocess, sys, time, urllib.request, uuid
 
 CLIENT = {"apiVersion": "10", "applicationIdentifier": "tvhome", "applicationVersion": "1.0",
           "deviceManufacturer": "none", "deviceType": "Computer", "language": "de_DE",
@@ -36,7 +38,9 @@ else:
     sys.exit("Keine Bestätigung erhalten.")
 _, tok = post(rest + "/hmip/auth/requestAuthToken", {"deviceId": device}, h)
 post(rest + "/hmip/auth/confirmAuthToken", {"deviceId": device, "authToken": tok["authToken"]}, h)
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "hmip.json")
-with open(out, "w") as f:
+here = os.path.dirname(os.path.abspath(__file__))
+os.makedirs(os.path.join(here, "out"), exist_ok=True)
+with open(os.path.join(here, "out", "hmip.json"), "w") as f:
     json.dump({"sgtin": sgtin, "clientAuth": auth, "authToken": tok["authToken"], "urlREST": rest}, f)
-print("Fertig, gespeichert in hmip.json")
+print("Gekoppelt. Sende die Zugangsdaten an den Fernseher ...")
+subprocess.run([sys.executable, os.path.join(here, "push-secrets.py")] + sys.argv[1:2])

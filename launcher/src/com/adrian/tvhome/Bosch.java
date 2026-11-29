@@ -37,14 +37,19 @@ final class Bosch {
     private final SSLContext ssl;
     private final String host;
 
-    /** Throws when no controller is configured (assets/home.json) or not paired. */
+    /** Password of the PKCS#12 container; the container itself is encrypted in the {@link Vault}. */
+    static final char[] P12_PASSWORD = "tvhome".toCharArray();
+
+    /** Throws when no controller is configured or not paired (no certificate in the vault). */
     Bosch(Context c) throws Exception {
         host = Config.boschHost(c);
         if (host == null) throw new IllegalStateException("no Bosch controller configured");
+        byte[] p12 = Vault.get(c, Vault.BOSCH_P12);
+        if (p12 == null) throw new IllegalStateException("Bosch not paired");
         KeyStore ks = KeyStore.getInstance("PKCS12");
-        try (InputStream in = c.getAssets().open("bosch-client.p12")) { ks.load(in, "tvhome".toCharArray()); }
+        ks.load(new java.io.ByteArrayInputStream(p12), P12_PASSWORD);
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        kmf.init(ks, "tvhome".toCharArray());
+        kmf.init(ks, P12_PASSWORD);
         // The controller presents a self-signed certificate on the local network.
         TrustManager[] trust = {new X509TrustManager() {
             @Override public void checkClientTrusted(X509Certificate[] c, String a) { }

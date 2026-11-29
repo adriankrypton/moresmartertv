@@ -14,7 +14,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="@string/app_name" android:icon="@drawable/ic_launcher"
         android:banner="@drawable/banner" android:theme="@style/AppTheme"
-        android:largeHeap="false">
+        android:largeHeap="false" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask" android:stateNotNeeded="true"
             android:screenOrientation="landscape" android:clearTaskOnLaunch="true"
@@ -47,6 +47,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Credentials import from the pairing scripts. DUMP is held by the adb shell only,
+             so no installed app can send to it. -->
+        <receiver android:name=".SecretsImport" android:exported="true"
+            android:permission="android.permission.DUMP" />
         <!-- tvOS-style volume indicator (enable: settings put secure enabled_accessibility_services) -->
         <service android:name=".VolumeHud" android:exported="true" android:label="MoreSmarterTV Lautstärke"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
