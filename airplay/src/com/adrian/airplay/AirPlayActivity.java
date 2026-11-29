@@ -73,6 +73,14 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
         String id = deviceId();
         SharedPreferences prefs = getSharedPreferences("airplay", MODE_PRIVATE);
         network.setText(networkText());
+        // Android only reveals the Wi-Fi name (SSID) with the location permission; ask once
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("askedLocation", false)) {
+            prefs.edit().putBoolean("askedLocation", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+        }
         player.setAudioEnabled(SettingsActivity.audio(prefs));
         if (!SettingsActivity.enabled(prefs)) {
             airplayName = name;
@@ -103,6 +111,11 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
             Log.e(RtspServer.TAG, "start", e);
             status.setText("Fehler beim Start: " + e.getMessage());
         }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        network.setText(networkText()); // now with the Wi-Fi name, if allowed
     }
 
     @Override protected void onStop() {
@@ -187,6 +200,9 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
         // Right: glass info card, settings button, footnote
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
+        right.setClipChildren(false); // room for the focus zoom of the button
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable cardBg = new GradientDrawable();
@@ -216,20 +232,25 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
         settings.setText("AirPlay-Einstellungen");
         settings.setFocusable(true);
         settings.setClickable(true);
-        settings.setPadding(dp(24), dp(12), dp(24), dp(12));
+        settings.setPadding(dp(24), dp(14), dp(24), dp(14));
         settings.setCompoundDrawablePadding(dp(12));
+        // Same button language as the settings list: white rounded cell that lifts on focus
         GradientDrawable on = new GradientDrawable();
-        on.setColor(0xFFF2F2F2);
-        on.setCornerRadius(dp(7));
+        on.setColor(0xFFFFFFFF);
+        on.setCornerRadius(dp(12));
         GradientDrawable off = new GradientDrawable();
         off.setColor(0x1FFFFFFF);
-        off.setCornerRadius(dp(7));
+        off.setCornerRadius(dp(12));
         android.graphics.drawable.StateListDrawable sb = new android.graphics.drawable.StateListDrawable();
         sb.addState(new int[]{android.R.attr.state_focused}, on);
         sb.addState(new int[]{}, off);
+        sb.setEnterFadeDuration(140);
+        sb.setExitFadeDuration(140);
         settings.setBackground(sb);
         settings.setTextColor(new android.content.res.ColorStateList(
                 new int[][]{{android.R.attr.state_focused}, {}}, new int[]{0xFF1C1C1E, 0xFFFFFFFF}));
+        settings.setOnFocusChangeListener((v, has) -> v.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                .translationZ(has ? dp(12) : 0).setDuration(160).start());
         settings.setOnClickListener(v -> startActivity(new android.content.Intent(this, SettingsActivity.class)
                 .putExtra(SettingsActivity.EXTRA_NAME, airplayName)
                 .putExtra(SettingsActivity.EXTRA_ID, deviceId())
@@ -318,7 +339,7 @@ public class AirPlayActivity extends Activity implements RtspServer.Listener, Pl
         android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
         String type = nc == null ? "Nicht verbunden"
-                : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "Ethernet"
+                : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "Kabelverbindung"
                 : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? wifiName() : "Netzwerk";
         return type;
     }

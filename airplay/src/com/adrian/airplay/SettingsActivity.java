@@ -85,6 +85,8 @@ public class SettingsActivity extends Activity {
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(dp(10), dp(72), dp(10), dp(72)); // side room for the focus zoom
+        list.setClipToPadding(false); // let the zoomed cell use that room (else its corners get cut)
+        list.setClipChildren(false);
         scroll.addView(list);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(540), -1);
         sp.rightMargin = dp(62);
@@ -115,7 +117,12 @@ public class SettingsActivity extends Activity {
                 .setTitle("Über AirPlay")
                 .setMessage("AirPlay-Empfänger für Google TV\nVersion 1.0\n\nBildschirmsynchronisierung mit H.264-Video "
                         + "und AAC-Ton. Der Empfang ist aktiv, solange die AirPlay-App geöffnet ist.\n\n"
-                        + "Protokoll basiert auf java-airplay-lib (MIT).")
+                        + "Hinweis: Dies ist kein Produkt von Apple und steht in keiner Verbindung zu Apple Inc. "
+                        + "Es handelt sich um eine inoffizielle, unabhängig nachgebaute Umsetzung des Protokolls "
+                        + "für den privaten Gebrauch, nicht von Apple geprüft oder unterstützt. Nicht alle "
+                        + "Funktionen eines Apple TV werden unterstützt; Nutzung ohne Gewähr.\n\n"
+                        + "AirPlay, Apple, iPhone, iPad und Mac sind Marken der Apple Inc.\n\n"
+                        + "Protokoll basiert auf java-airplay-lib (MIT-Lizenz).")
                 .setPositiveButton("OK", null).show());
 
         section("Netzwerk");
@@ -136,6 +143,22 @@ public class SettingsActivity extends Activity {
         if (getCurrentFocus() == null) first.requestFocus();
     }
 
+    /** White rounded cell when focused, nothing otherwise; cross-fades between the two. */
+    private StateListDrawable focusCell() {
+        GradientDrawable on = new GradientDrawable();
+        on.setColor(0xFFFFFFFF);
+        on.setCornerRadius(dp(12));
+        GradientDrawable off = new GradientDrawable();
+        off.setColor(0x00FFFFFF);
+        off.setCornerRadius(dp(12)); // same shape, so the lift shadow outline matches
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, on);
+        bg.addState(new int[]{}, off);
+        bg.setEnterFadeDuration(140);
+        bg.setExitFadeDuration(140);
+        return bg;
+    }
+
     private static String trim(String s) { return s == null ? "" : s.replace(" ", "").trim(); }
 
     private void section(String label) {
@@ -149,23 +172,15 @@ public class SettingsActivity extends Activity {
     private View row(String label, String value, boolean chevron, View.OnClickListener click) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(20), 0, dp(18), 0);
+        r.setPadding(dp(22), 0, dp(20), 0);
         r.setFocusable(true);
         r.setClickable(true);
-        GradientDrawable on = new GradientDrawable();
-        on.setColor(0xFFE8E2EC);
-        on.setCornerRadius(dp(7));
-        GradientDrawable off = new GradientDrawable();
-        off.setColor(0x14FFFFFF);
-        off.setCornerRadius(dp(7));
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, on);
-        bg.addState(new int[]{}, off);
-        r.setBackground(bg);
+        // tvOS look: plain rows; the focused one becomes a white rounded cell that lifts off
+        r.setBackground(focusCell());
         ColorStateList main = new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}},
-                new int[]{0xFF1C1B1F, 0xFFFFFFFF});
+                new int[]{0xFF1C1C1E, 0xFFFFFFFF});
         ColorStateList dim = new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}},
-                new int[]{0xFF4A4650, 0x99FFFFFF});
+                new int[]{0xFF6E6E73, 0x99FFFFFF});
 
         TextView l = text(18, 0xFFFFFFFF, bold);
         l.setText(label);
@@ -188,10 +203,12 @@ public class SettingsActivity extends Activity {
             cp.leftMargin = dp(12);
             r.addView(c, cp);
         }
-        r.setOnFocusChangeListener((v, has) -> r.animate().scaleX(has ? 1.02f : 1f).scaleY(has ? 1.02f : 1f).setDuration(120).start());
+        r.setOnFocusChangeListener((v, has) -> r.animate().scaleX(has ? 1.03f : 1f).scaleY(has ? 1.03f : 1f)
+                .translationZ(has ? dp(12) : 0).setDuration(160)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start());
         if (click != null) r.setOnClickListener(click);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(52));
-        p.bottomMargin = dp(8);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(56));
+        p.bottomMargin = dp(4);
         list.addView(r, p);
         return r;
     }
